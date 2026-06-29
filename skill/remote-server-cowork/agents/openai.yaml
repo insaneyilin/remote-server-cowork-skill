@@ -1,0 +1,4 @@
+interface:
+  display_name: "Remote Server Cowork"
+  short_description: "Coordinate local agents with remote servers"
+  default_prompt: "Use $remote-server-cowork to coordinate a local coding agent with an SSH-accessible remote GPU server."
