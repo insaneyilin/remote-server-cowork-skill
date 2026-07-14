@@ -303,3 +303,5 @@ SSH alias: <your-ssh-alias>
 - 拉回二进制 artifact 并计算 checksum。
 - 写部署验证报告。
 - 把临时命令沉淀成项目 CLI 或 CI job。
+
+想看一个完整的端到端真实案例？查看 [examples/](./examples/) 目录，里面有详细的执行过程模拟和预期结果。

@@ -42,6 +42,9 @@ remote-server-cowork-skill/
   uninstall.sh
   LICENSE
   .gitignore
+  examples/
+    finetune-qwen2vl-llamafactory-dsw/
+      README.md
   skill/
     remote-server-cowork/
       SKILL.md
@@ -116,6 +119,14 @@ Skill 触发后，Agent 会按以下顺序工作：
 5. 在远程执行命令并保存日志。
 6. 拉回结果、日志、报告和重要 artifact。
 7. 在本地总结环境、命令、结果、失败和后续建议。
+
+## 端到端示例
+
+| 场景 | 云环境 | 框架 | 链接 |
+| --- | --- | --- | --- |
+| LoRA 微调 Qwen2-VL | 阿里云 PAI-DSW (A10) | LLaMA Factory | [examples/finetune-qwen2vl-llamafactory-dsw](./examples/finetune-qwen2vl-llamafactory-dsw/) |
+
+这些示例展示了完整的用户 prompt、Agent 执行动作和预期结果。如果你使用其他云或框架，流程是完全类似的——只需替换 SSH alias、远程路径和执行命令。
 
 ## 推荐 SSH 配置
 
