@@ -51,12 +51,13 @@ remote-server-cowork-skill/
       agents/openai.yaml
       references/
         security.md
-        sync-strategy.md
-        remote-execution.md
         provider-notes.md
       scripts/
         remote_doctor.sh
         rsync_whitelist.sh
+        pull_results.sh
+        remote_job_status.sh
+        bootstrap_remote.sh
 ```
 
 `skill/remote-server-cowork/` 是标准 Skill 目录，可以直接复制到 Claude Code 或 Codex 的 skills 目录。外层 README 和安装脚本是为了方便分发，不属于 Skill 运行时必须内容。
@@ -83,11 +84,13 @@ bash install.sh --target codex
 bash install.sh --target claude
 ```
 
-安装到自定义目录：
+安装到项目本地目录：
 
 ```bash
-bash install.sh --target codex --dest /path/to/skills
+bash install.sh --target codex --dest /path/to/project
 ```
+
+上面的命令会安装到 `/path/to/project/.codex/skills/remote-server-cowork`。
 
 默认路径：
 
@@ -197,6 +200,64 @@ bash skill/remote-server-cowork/scripts/remote_doctor.sh \
 - PyTorch / ONNX / ONNXRuntime / TensorRT 版本
 - `trtexec` / `rsync` 等工具是否存在
 
+## 远程依赖安装示例
+
+```bash
+# 从本地 requirements 文件安装
+bash skill/remote-server-cowork/scripts/bootstrap_remote.sh \
+  remote-gpu-dev \
+  /mnt/workspace/project \
+  ./requirements-remote.txt
+
+# 只检查远程已安装的包
+bash skill/remote-server-cowork/scripts/bootstrap_remote.sh \
+  remote-gpu-dev \
+  /mnt/workspace/project \
+  --check-only
+```
+
+## 远程后台任务管理示例
+
+```bash
+# 启动后台任务（保存 PID）
+ssh remote-gpu-dev 'cd /mnt/workspace/project && \
+  mkdir -p task && { \
+    nohup python train.py > task/train.log 2>&1 & \
+    echo $! > task/train.pid; \
+  }'
+
+# 查询任务状态
+bash skill/remote-server-cowork/scripts/remote_job_status.sh \
+  remote-gpu-dev \
+  /mnt/workspace/project/task/train.pid \
+  /mnt/workspace/project/task/train.log
+```
+
+输出：
+```
+STATUS=RUNNING PID=12345 ELAPSED=01:23:45
+CMD=python train.py
+--- LOG (last 30 lines): /mnt/workspace/project/task/train.log ---
+...
+```
+
+## 拉回结果示例
+
+```bash
+# 拉回整个 results 目录
+bash skill/remote-server-cowork/scripts/pull_results.sh \
+  remote-gpu-dev \
+  /mnt/workspace/project/task/results \
+  ./remote-runs/task/results
+
+# 只拉回 json 和 log 文件
+bash skill/remote-server-cowork/scripts/pull_results.sh \
+  remote-gpu-dev \
+  /mnt/workspace/project/task \
+  ./remote-runs/task \
+  --include "*.json" --include "*.log"
+```
+
 ## 安全边界
 
 这个 Skill 明确要求：
@@ -218,16 +279,14 @@ bash skill/remote-server-cowork/scripts/remote_doctor.sh \
 
 ## 目前边界
 
-第一版主要是 instruction-first workflow，不是全自动云平台编排工具。它不会自动创建云 GPU 实例，也不会替代 Terraform、Ansible、RunPod CLI 或云厂商 SDK。
+它是 instruction-first workflow，不是全自动云平台编排工具。它不会自动创建云 GPU 实例，也不会替代 Terraform、Ansible、RunPod CLI 或云厂商 SDK。
 
 这也是有意为之：不同团队的云权限、网络、成本、安全边界差异很大。把 Skill 做成工作流约束，比做成强绑定平台的脚本更容易复用。
 
 后续可以考虑增加：
 
-- `bootstrap_remote.sh`：按项目生成远程依赖安装脚本。
-- `pull_results.sh`：标准化拉回日志和 artifact。
-- `remote_job_status.sh`：统一管理 PID、log tail、exit code。
-- provider-specific references：例如 Aliyun DSW、RunPod、EC2、GCP VM。
+- provider-specific references：例如 Aliyun DSW、RunPod、EC2、GCP VM 的详细配置说明。
+- `remote_workspace_archive.sh`：打包远程任务目录用于长期归档。
 
 ## 验证
 
@@ -238,4 +297,3 @@ bash skill/remote-server-cowork/scripts/remote_doctor.sh \
 ```bash
 python <path-to-validator>/quick_validate.py skill/remote-server-cowork
 ```
-

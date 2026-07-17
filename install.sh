@@ -4,17 +4,24 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage:
-  install.sh [--target codex|claude|all] [--dest DIR]
+  install.sh [--target codex|claude|all] [--dest PROJECT_ROOT]
 
 Defaults:
   --target all
 
-Default destinations:
-  codex  -> ${CODEX_HOME:-$HOME/.codex}/skills
-  claude -> $HOME/.claude/skills
+Default destinations (global):
+  codex  -> ${CODEX_HOME:-$HOME/.codex}/skills/remote-server-cowork
+  claude -> $HOME/.claude/skills/remote-server-cowork
 
-When --dest is provided, it is used as the skills root for the selected target.
-For --target all, --dest is not allowed because Codex and Claude normally use different roots.
+When --dest is provided, it is treated as a project root directory.
+The script will install into <dest>/.claude/skills/ or <dest>/.codex/skills/
+depending on the target. This is useful for project-local skill installation.
+
+Examples:
+  bash install.sh                            # install globally for both
+  bash install.sh --target claude            # install globally for Claude Code
+  bash install.sh --target claude --dest .   # install into ./.claude/skills/
+  bash install.sh --target all --dest Debug  # install into Debug/.claude/skills/ and Debug/.codex/skills/
 USAGE
 }
 
@@ -52,11 +59,6 @@ case "$target" in
     ;;
 esac
 
-if [ "$target" = "all" ] && [ -n "$dest" ]; then
-  echo "--dest cannot be used with --target all" >&2
-  exit 2
-fi
-
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skill_name="remote-server-cowork"
 src="$script_dir/skill/$skill_name"
@@ -78,13 +80,22 @@ install_one() {
   echo "Installed $skill_name for $label: $dst"
 }
 
+resolve_root() {
+  local platform="$1"
+  if [ -n "$dest" ]; then
+    echo "$dest/.$platform/skills"
+  elif [ "$platform" = "codex" ]; then
+    echo "${CODEX_HOME:-$HOME/.codex}/skills"
+  else
+    echo "$HOME/.claude/skills"
+  fi
+}
+
 if [ "$target" = "codex" ]; then
-  root="${dest:-${CODEX_HOME:-$HOME/.codex}/skills}"
-  install_one "$root" "Codex"
+  install_one "$(resolve_root codex)" "Codex"
 elif [ "$target" = "claude" ]; then
-  root="${dest:-$HOME/.claude/skills}"
-  install_one "$root" "Claude Code"
+  install_one "$(resolve_root claude)" "Claude Code"
 else
-  install_one "${CODEX_HOME:-$HOME/.codex}/skills" "Codex"
-  install_one "$HOME/.claude/skills" "Claude Code"
+  install_one "$(resolve_root codex)" "Codex"
+  install_one "$(resolve_root claude)" "Claude Code"
 fi

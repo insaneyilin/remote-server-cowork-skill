@@ -86,7 +86,7 @@ Use $remote-server-cowork.
 5. 给我一份总结报告，包括环境、训练参数、结果和下一步建议。
 ```
 
-输入后，Agent 将按照 Skill 定义的 7 步工作流执行。以下是完整的执行过程模拟。
+这个任务适合 Skill 的 Iterative Session 模式。以下把一次完整会话展开为 7 个示例步骤。
 
 ---
 
@@ -107,7 +107,15 @@ Agent 首先确认工作参数：
 
 ### Step 2：验证远程环境
 
-Agent 执行 SSH 检查：
+Agent 先用 helper 收集环境信息，并把报告直接保存在本地任务目录：
+
+```bash
+bash skill/remote-server-cowork/scripts/remote_doctor.sh \
+  dsw-gpu \
+  remote-runs/20260714_qwen2vl_lora/results/remote_doctor.txt
+```
+
+然后针对本次训练补充检查：
 
 ```bash
 ssh dsw-gpu 'set -e; hostname; whoami; uname -a'
@@ -142,13 +150,14 @@ Thu Jul 14 10:23:45 2026
 </details>
 
 ```bash
-ssh dsw-gpu 'python -c "
+ssh dsw-gpu python - <<'PY'
+import platform
 import torch, transformers, peft
-print(f\"Python: {__import__(\"platform\").python_version()}\")
-print(f\"PyTorch: {torch.__version__}, CUDA available: {torch.cuda.is_available()}\")
-print(f\"Transformers: {transformers.__version__}\")
-print(f\"PEFT: {peft.__version__}\")
-"'
+print(f"Python: {platform.python_version()}")
+print(f"PyTorch: {torch.__version__}, CUDA available: {torch.cuda.is_available()}")
+print(f"Transformers: {transformers.__version__}")
+print(f"PEFT: {peft.__version__}")
+PY
 ```
 
 ```
@@ -167,7 +176,7 @@ ssh dsw-gpu 'command -v llamafactory-cli && llamafactory-cli version'
 LLaMA Factory v0.9.1
 ```
 
-Agent 确认环境满足要求，记录到本地环境报告。
+Agent 确认环境满足要求，基础环境报告已经写入本地 `remote_doctor.txt`。
 
 ### Step 3：准备任务目录
 
@@ -253,12 +262,30 @@ logging_steps: 10
 save_steps: 50
 ```
 
-Agent 启动训练：
+Agent 启动后台训练并保存 PID：
 
 ```bash
 ssh dsw-gpu 'cd /mnt/workspace/LLaMA-Factory && \
-  llamafactory-cli train configs/qwen2vl_lora_sft.yaml \
-  2>&1 | tee remote-runs/20260714_qwen2vl_lora/results/train.log'
+  { \
+    nohup llamafactory-cli train configs/qwen2vl_lora_sft.yaml \
+      > remote-runs/20260714_qwen2vl_lora/results/train.log 2>&1 & \
+    echo $! > remote-runs/20260714_qwen2vl_lora/results/train.pid; \
+  }'
+```
+
+训练期间，Agent 用 helper 查询进程并查看日志尾部：
+
+```bash
+bash skill/remote-server-cowork/scripts/remote_job_status.sh \
+  dsw-gpu \
+  /mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/results/train.pid \
+  /mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/results/train.log \
+  --tail 40
+```
+
+```text
+STATUS=RUNNING PID=12345 ELAPSED=00:06:18
+CMD=llamafactory-cli train configs/qwen2vl_lora_sft.yaml
 ```
 
 <details>
@@ -288,18 +315,20 @@ ssh dsw-gpu 'cd /mnt/workspace/LLaMA-Factory && \
 
 </details>
 
-训练约 12 分钟完成。
+约 12 分钟后，状态变为 `STATUS=NOT_RUNNING`，日志尾部显示 `Training completed`。Agent 据此确认训练完成。
 
 ### Step 6：拉回结果
 
 ```bash
-rsync -az --progress \
-  dsw-gpu:/mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/results/ \
-  remote-runs/20260714_qwen2vl_lora/results/
+bash skill/remote-server-cowork/scripts/pull_results.sh \
+  dsw-gpu \
+  /mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/results \
+  remote-runs/20260714_qwen2vl_lora/results
 
-rsync -az --progress \
-  dsw-gpu:/mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/logs/ \
-  remote-runs/20260714_qwen2vl_lora/results/logs/
+bash skill/remote-server-cowork/scripts/pull_results.sh \
+  dsw-gpu \
+  /mnt/workspace/LLaMA-Factory/remote-runs/20260714_qwen2vl_lora/logs \
+  remote-runs/20260714_qwen2vl_lora/results/logs
 ```
 
 Agent 验证 adapter 文件完整性：
@@ -333,6 +362,7 @@ remote-runs/20260714_qwen2vl_lora/
   results/
     remote_doctor.txt
     train.log
+    train.pid
     logs/
       events.out.tfevents.1720949712...
     adapter_model/
@@ -459,4 +489,4 @@ deepspeed: examples/deepspeed/ds_z2_config.json
 | GPU 选择 | 创建实例时选 | Pod 模板 | Instance type | Instance type |
 | 持久化 | 实例停止后 /mnt/workspace 保留 | Volume mount | 实例存活期间 | EBS/PD |
 
-**核心不变的是**：Skill 的 7 步工作流（验证 -> 同步 -> 执行 -> 拉回 -> 总结）在所有平台上都一样。你只需要改 `~/.ssh/config` 里的 Host 配置。
+**核心不变的是**：验证、同步、执行、拉回、总结这条主线在所有平台上都一样。本示例只是把 Iterative Session 展开成了 7 个具体步骤；切换平台时主要调整 SSH 配置和远程路径。
